@@ -108,6 +108,8 @@ body.nums .tile .num{display:block}
       <p style="margin:14px 0 4px">Hány csapat játszik?</p>
       <div class="row seg" id="mcnt"><button data-c="1">1</button><button data-c="2">2</button><button data-c="3">3</button><button data-c="4">4</button><button data-c="5" class="on">5</button></div>
       <button id="tvgo" style="width:100%;margin-top:8px">📺 QR-kódok megjelenítése tévén</button>
+      <div class="row" style="margin-top:8px"><button class="sec" id="cpall">🔗 Az összes csapatlink másolása</button><button class="sec hidden" id="shall">📤 Küldés…</button></div>
+      <p id="cpmsg" class="hidden" style="color:var(--gold);margin:6px 0 0"></p>
       <p id="mnote" class="hidden" style="color:#ff9a9a">A QR-kódot nem sikerült megrajzolni. Töltsd újra az oldalt.</p>
       <div class="qrgrid" id="qrgrid"></div>
     </div>
@@ -262,7 +264,11 @@ function route(){
   let h=location.hash;
   isMaster=false;N=4;$("peek").classList.add("hidden");$("mexit").classList.add("hidden");$("mbanner").classList.add("hidden");$("mback").classList.add("hidden");
   if(h==="#"+MASTER){clearLock();masterView();return}
-  if(lock&&h!==lock.h){try{history.replaceState(null,"",lock.h)}catch(e){try{location.hash=lock.h}catch(x){}}h=lock.h}
+  if(lock&&h!==lock.h){
+    const mm=/csapat([1-5])(?:-n([345]))?/.exec(h);
+    if(mm&&+mm[1]-1===lock.k)clearLock(); // ugyanannak a csapatnak új (más nehézségű) linkje: elfogadjuk
+    else{try{history.replaceState(null,"",lock.h)}catch(e){try{location.hash=lock.h}catch(x){}}h=lock.h}
+  }
   const m=/csapat([1-5])(?:-n([345]))?/.exec(h);
   if(m){N=m[2]?+m[2]:4;setTeam(+m[1]-1);show("intro");if(!lock&&!doneSet.has(+m[1]-1))setLock({k:+m[1]-1,n:N,h})}
   else{show("pick")}
@@ -274,7 +280,7 @@ function masterView(){
     const url=`${BASE}#csapat${i+1}-n${mN}`;let svg="";
     try{const q=qrcode(0,"M");q.addData(url);q.make();svg=q.createSvgTag(4,0)}catch(e){$("mnote").classList.remove("hidden")}
     const d=document.createElement("div");d.className="qc";d.style.setProperty("--c",t.c);
-    d.innerHTML=`<div class="q">${svg}</div><div><div class="ph" id="ph${i}"></div><b>${t.n}</b><div class="ans">📍 ${FACTS[i].t}</div><button class="sec" data-k="${i}">Kipróbálom</button></div>`;
+    d.innerHTML=`<div class="q">${svg}</div><div><div class="ph" id="ph${i}"></div><b>${t.n}</b><div class="ans">📍 ${FACTS[i].t}</div><div class="row" style="justify-content:flex-start;margin:0"><button class="sec" data-k="${i}">Kipróbálom</button><button class="sec" data-cp="${i}">🔗 Link</button></div></div>`;
     loadPic(i).then(c=>{const e=$("ph"+i);if(e)e.style.backgroundImage=c});
     grid.appendChild(d);
   });
@@ -299,7 +305,23 @@ addEventListener("resize",()=>{if(!$("tv").classList.contains("hidden"))tvView()
 addEventListener("keydown",e=>{if(e.key==="Escape")$("tv").classList.add("hidden")});
 $("mcnt").onclick=e=>{const b=e.target.closest("button");if(!b)return;mT=+b.dataset.c;[...$("mcnt").children].forEach(x=>x.classList.toggle("on",x===b));masterView()};
 $("mseg").onclick=e=>{const b=e.target.closest("button");if(!b)return;mN=+b.dataset.n;[...$("mseg").children].forEach(x=>x.classList.toggle("on",x===b));masterView()};
-$("qrgrid").onclick=e=>{const b=e.target.closest("button");if(!b)return;isMaster=true;N=mN;setTeam(+b.dataset.k);$("peek").classList.remove("hidden");$("mexit").classList.remove("hidden");$("mbanner").textContent="📍 A képen: "+FACTS[team].t;$("mbanner").classList.remove("hidden");start()};
+const teamUrl=i=>`${BASE}#csapat${i+1}-n${mN}`;
+const allLinks=()=>TEAMS.slice(0,mT).map((t,i)=>`${t.n}: ${teamUrl(i)}`).join("\n");
+function flash(m){const e=$("cpmsg");e.textContent=m;e.classList.remove("hidden");clearTimeout(flash.t);flash.t=setTimeout(()=>e.classList.add("hidden"),3500)}
+async function copyText(t){
+  try{await navigator.clipboard.writeText(t);return true}catch(e){}
+  try{const a=document.createElement("textarea");a.value=t;a.style.cssText="position:fixed;opacity:0;top:0";document.body.appendChild(a);a.select();const ok=document.execCommand("copy");a.remove();if(ok)return true}catch(e){}
+  return false;
+}
+async function copyOut(t,label){
+  if(await copyText(t))flash("✔ "+label+" kimásolva (nehézség: "+mN+"×"+mN+")");
+  else{try{prompt("Másold ki innen:",t)}catch(e){flash(t)}}
+}
+$("cpall").onclick=()=>copyOut(allLinks(),"Az összes link");
+if(navigator.share){$("shall").classList.remove("hidden");$("shall").onclick=()=>{navigator.share({title:"Családi utazás kirakó",text:allLinks()}).catch(()=>{})}}
+$("qrgrid").onclick=e=>{const b=e.target.closest("button");if(!b)return;
+  if(b.dataset.cp!==undefined){const i=+b.dataset.cp;copyOut(`${TEAMS[i].n}: ${teamUrl(i)}`,TEAMS[i].n+" linkje");return}
+  isMaster=true;N=mN;setTeam(+b.dataset.k);$("peek").classList.remove("hidden");$("mexit").classList.remove("hidden");$("mbanner").textContent="📍 A képen: "+FACTS[team].t;$("mbanner").classList.remove("hidden");start()};
 $("mexit").onclick=()=>{clearInterval(timer);route()};
 $("mback").onclick=()=>{route()};
 $("teams").innerHTML=TEAMS.map((t,i)=>`<button data-k="${i}" style="--c:${t.c}">${t.n}</button>`).join("");
@@ -307,7 +329,14 @@ $("teams").onclick=e=>{const b=e.target.closest("button");if(!b)return;try{locat
 addEventListener("hashchange",()=>{
   const h=location.hash;
   if(h==="#"+MASTER){route();return}
-  if(lock){if(h!==lock.h){try{location.hash=lock.h}catch(e){}}return}
+  if(lock){
+    if(h!==lock.h){
+      const mm=/csapat([1-5])(?:-n([345]))?/.exec(h);
+      if(mm&&+mm[1]-1===lock.k){clearLock();route();return}
+      try{location.hash=lock.h}catch(e){}
+    }
+    return;
+  }
   route();
 });
 addEventListener("popstate",()=>{if(lock){try{history.pushState(null,"")}catch(e){}}});
